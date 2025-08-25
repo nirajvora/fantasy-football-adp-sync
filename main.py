@@ -1,32 +1,143 @@
 #!/usr/bin/env python3
 """
-FastAPI server for Fantasy Football ADP data
-Serves live ADP data with a lightweight UI
+FastAPI server for Fantasy Football ADP data with Yahoo Fantasy integration
+Serves live ADP data with Yahoo draft sync and lightweight UI
 """
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 import uvicorn
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 import asyncio
 from contextlib import asynccontextmanager
+import time
+import logging
+from datetime import datetime, timedelta
 
 from adp_sync import scrape_adp_data, url_bank
 from adp_data_structure import OrderedPlayerData, create_ordered_data_from_scraped
 from yahoo import YahooFantasyDraftTracker, create_oauth_file
 
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
 # Global data storage
 app_data = {
+    # Existing ADP data
     "hybrid_data": None,
     "half_ppr_data": None,
     "fp_half_ppr_data": None,
-    "last_updated": None
+    "last_updated": None,
+    
+    # Yahoo integration state
+    "yahoo_tracker": None,
+    "yahoo_authenticated": False,
+    "yahoo_drafted_players": [],
+    "yahoo_last_sync": None,
+    "oauth_tokens": None,
+    "yahoo_auth_error": None,
+    "yahoo_config": {
+        "sport": "nfl",
+        "league_id": "461.l.1323858", 
+        "year": 2025
+    }
 }
 
+async def initialize_yahoo_tracker():
+    """Initialize Yahoo Fantasy tracker with authentication"""
+    try:
+        logger.info("Initializing Yahoo Fantasy tracker...")
+        
+        # Check for OAuth file
+        if not create_oauth_file():
+            logger.info("No OAuth file found, will need authentication")
+        
+        # Initialize tracker
+        config = app_data["yahoo_config"]
+        tracker = YahooFantasyDraftTracker(
+            sport=config["sport"],
+            league_id=config["league_id"],
+            year=config["year"]
+        )
+        
+        # Attempt authentication
+        logger.info("Attempting Yahoo authentication...")
+        tracker.authenticate()
+        
+        # Store successful authentication
+        app_data["yahoo_tracker"] = tracker
+        app_data["yahoo_authenticated"] = True
+        app_data["yahoo_auth_error"] = None
+        logger.info("Yahoo authentication successful")
+        
+        return True
+        
+    except Exception as e:
+        logger.error(f"Yahoo initialization failed: {e}")
+        app_data["yahoo_tracker"] = None
+        app_data["yahoo_authenticated"] = False
+        app_data["yahoo_auth_error"] = str(e)
+        return False
+
+async def sync_yahoo_data():
+    """Sync drafted players from Yahoo Fantasy and update ADP data accordingly"""
+    if not app_data["yahoo_authenticated"] or not app_data["yahoo_tracker"]:
+        logger.warning("Yahoo not authenticated, skipping sync")
+        return False
+    
+    try:
+        logger.info("Syncing Yahoo draft data...")
+        
+        # Get drafted players from Yahoo
+        drafted_players = app_data["yahoo_tracker"].get_drafted_player_names()
+        app_data["yahoo_drafted_players"] = drafted_players
+        app_data["yahoo_last_sync"] = time.time()
+        
+        logger.info(f"Retrieved {len(drafted_players)} drafted players from Yahoo")
+        
+        # Update draft status in all ADP datasets
+        for data_key in ["hybrid_data", "half_ppr_data", "fp_half_ppr_data"]:
+            if app_data[data_key] is not None:
+                # Reset all players to "Undrafted" first
+                app_data[data_key].add_draft_status_to_all()
+                
+                # Mark drafted players
+                for player_name in drafted_players:
+                    success = app_data[data_key].update_draft_status(player_name, "Drafted")
+                    if not success:
+                        logger.debug(f"Player '{player_name}' not found in {data_key}")
+        
+        logger.info("Yahoo sync completed successfully")
+        return True
+        
+    except Exception as e:
+        logger.error(f"Yahoo sync failed: {e}")
+        # Don't mark as unauthenticated for sync errors, might be temporary
+        return False
+
+async def ensure_yahoo_authenticated():
+    """Ensure Yahoo is authenticated, attempt token refresh if needed"""
+    if not app_data["yahoo_tracker"]:
+        return await initialize_yahoo_tracker()
+    
+    if app_data["yahoo_authenticated"]:
+        try:
+            # Test if current authentication is still valid
+            # This is a lightweight check - if it fails, we'll try to refresh
+            test_call = app_data["yahoo_tracker"].get_drafted_player_names()
+            return True
+        except Exception as e:
+            logger.warning(f"Yahoo authentication test failed: {e}")
+            # Try to re-authenticate
+            return await initialize_yahoo_tracker()
+    
+    return False
+
 async def refresh_data():
-    """Refresh ADP data from sources"""
-    print("Refreshing ADP data...")
+    """Refresh ADP data from sources (Yahoo sync happens separately on GET calls)"""
+    logger.info("Refreshing ADP data...")
     
     try:
         # Scrape data for all formats
@@ -59,40 +170,41 @@ async def refresh_data():
         app_data["hybrid_data"] = hybrid_data
         app_data["half_ppr_data"] = half_ppr_data
         app_data["fp_half_ppr_data"] = fp_half_ppr_data
-        app_data["last_updated"] = asyncio.get_event_loop().time()
+        app_data["last_updated"] = time.time()
         
-        print(f"Data refreshed successfully. Hybrid: {len(hybrid_data)} players, Half-PPR: {len(half_ppr_data)} players, FP Half-PPR: {len(fp_half_ppr_data)} players")
+        logger.info(f"ADP data refreshed successfully. Hybrid: {len(hybrid_data)} players, Half-PPR: {len(half_ppr_data)} players, FP Half-PPR: {len(fp_half_ppr_data)} players")
         
     except Exception as e:
-        print(f"Error refreshing data: {e}")
+        logger.error(f"Error refreshing ADP data: {e}")
         raise
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: Load initial data
+    # Startup: Load initial data and attempt Yahoo authentication
     await refresh_data()
+    await initialize_yahoo_tracker()
     yield
     # Shutdown: Clean up if needed
     pass
 
 # Create FastAPI app with lifespan
 app = FastAPI(
-    title="Fantasy Football ADP Tracker",
-    description="Live ADP data from FantasyFootballCalculator.com",
-    version="1.0.0",
+    title="Fantasy Football ADP Tracker with Yahoo Integration",
+    description="Live ADP data from FantasyFootballCalculator.com with Yahoo Fantasy draft sync",
+    version="2.0.0",
     lifespan=lifespan
 )
 
 @app.get("/", response_class=HTMLResponse)
 async def get_ui():
-    """Serve the main UI"""
+    """Serve the main UI with Yahoo integration status"""
     html_content = """
     <!DOCTYPE html>
     <html lang="en">
     <head>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Fantasy Football ADP Tracker</title>
+        <title>Fantasy Football ADP Tracker with Yahoo</title>
         <style>
             body {
                 font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -113,6 +225,22 @@ async def get_ui():
                 color: white;
                 padding: 20px;
                 text-align: center;
+            }
+            .yahoo-status {
+                margin: 15px 0;
+                padding: 10px;
+                border-radius: 4px;
+                font-size: 14px;
+            }
+            .yahoo-connected {
+                background: #d4edda;
+                border: 1px solid #c3e6cb;
+                color: #155724;
+            }
+            .yahoo-disconnected {
+                background: #f8d7da;
+                border: 1px solid #f5c6cb;
+                color: #721c24;
             }
             .tabs {
                 display: flex;
@@ -141,18 +269,33 @@ async def get_ui():
             .tab-content.active {
                 display: block;
             }
-            .refresh-btn {
-                background: #28a745;
-                color: white;
+            .controls {
+                display: flex;
+                gap: 10px;
+                margin-bottom: 20px;
+                flex-wrap: wrap;
+            }
+            .refresh-btn, .yahoo-btn {
                 border: none;
                 padding: 10px 20px;
                 border-radius: 4px;
                 cursor: pointer;
-                margin-bottom: 20px;
                 font-size: 14px;
+                transition: background-color 0.2s;
+            }
+            .refresh-btn {
+                background: #28a745;
+                color: white;
             }
             .refresh-btn:hover {
                 background: #218838;
+            }
+            .yahoo-btn {
+                background: #6f42c1;
+                color: white;
+            }
+            .yahoo-btn:hover {
+                background: #5a32a3;
             }
             .status {
                 margin-bottom: 15px;
@@ -228,14 +371,14 @@ async def get_ui():
                 min-width: 60px;
             }
             .status-drafted {
-                background: #d4edda;
-                color: #155724;
-                border: 1px solid #c3e6cb;
+                background: #dc3545;
+                color: white;
+                border: 1px solid #dc3545;
             }
             .status-undrafted {
-                background: #fff3cd;
-                color: #856404;
-                border: 1px solid #ffeaa7;
+                background: #28a745;
+                color: white;
+                border: 1px solid #28a745;
             }
             .drafted-player {
                 opacity: 0.7;
@@ -250,29 +393,39 @@ async def get_ui():
         <div class="container">
             <div class="header">
                 <h1>Fantasy Football ADP Tracker</h1>
-                <p>Live data from FantasyFootballCalculator.com</p>
+                <p>Live ADP data with Yahoo Fantasy integration</p>
+                <div id="yahoo-status" class="yahoo-status">Checking Yahoo connection...</div>
             </div>
             
             <div class="tabs">
                 <button class="tab active" onclick="showTab('hybrid')">Hybrid (Half-PPR + 2QB)</button>
                 <button class="tab" onclick="showTab('halfppr')">Half-PPR</button>
-                <button class="tab" onclick="showTab('fphalfppr')">Native 2qb + half ppr</button>
+                <button class="tab" onclick="showTab('fphalfppr')">Native 2QB + Half PPR</button>
             </div>
             
             <div id="hybrid" class="tab-content active">
-                <button class="refresh-btn" onclick="refreshData('hybrid')">Refresh Hybrid Data</button>
+                <div class="controls">
+                    <button class="refresh-btn" onclick="refreshData('hybrid')">Refresh ADP Data</button>
+                    <button class="yahoo-btn" onclick="syncYahooData('hybrid')">Sync Yahoo Draft</button>
+                </div>
                 <div id="hybrid-status" class="status">Loading...</div>
                 <div id="hybrid-table"></div>
             </div>
             
             <div id="halfppr" class="tab-content">
-                <button class="refresh-btn" onclick="refreshData('halfppr')">Refresh Half-PPR Data</button>
+                <div class="controls">
+                    <button class="refresh-btn" onclick="refreshData('halfppr')">Refresh ADP Data</button>
+                    <button class="yahoo-btn" onclick="syncYahooData('halfppr')">Sync Yahoo Draft</button>
+                </div>
                 <div id="halfppr-status" class="status">Loading...</div>
                 <div id="halfppr-table"></div>
             </div>
             
             <div id="fphalfppr" class="tab-content">
-                <button class="refresh-btn" onclick="refreshData('fphalfppr')">Refresh Native 2QB + Half PPR Data</button>
+                <div class="controls">
+                    <button class="refresh-btn" onclick="refreshData('fphalfppr')">Refresh ADP Data</button>
+                    <button class="yahoo-btn" onclick="syncYahooData('fphalfppr')">Sync Yahoo Draft</button>
+                </div>
                 <div id="fphalfppr-status" class="status">Loading...</div>
                 <div id="fphalfppr-table"></div>
             </div>
@@ -301,6 +454,31 @@ async def get_ui():
                 currentTab = tabName;
             }
             
+            async function updateYahooStatus() {
+                try {
+                    const response = await fetch('/api/yahoo/status');
+                    const status = await response.json();
+                    const statusElement = document.getElementById('yahoo-status');
+                    
+                    if (status.authenticated) {
+                        statusElement.textContent = `Yahoo Connected: ${status.drafted_count} players drafted`;
+                        statusElement.className = 'yahoo-status yahoo-connected';
+                        if (status.last_sync) {
+                            const lastSync = new Date(status.last_sync * 1000).toLocaleTimeString();
+                            statusElement.textContent += ` (Last sync: ${lastSync})`;
+                        }
+                    } else {
+                        statusElement.textContent = `Yahoo Disconnected: ${status.error || 'Not authenticated'}`;
+                        statusElement.className = 'yahoo-status yahoo-disconnected';
+                    }
+                } catch (error) {
+                    console.error('Error checking Yahoo status:', error);
+                    const statusElement = document.getElementById('yahoo-status');
+                    statusElement.textContent = 'Yahoo Status Unknown';
+                    statusElement.className = 'yahoo-status yahoo-disconnected';
+                }
+            }
+            
             function createTable(data, containerId, dataType) {
                 if (!data || data.length === 0) {
                     document.getElementById(containerId).innerHTML = '<p>No data available</p>';
@@ -323,7 +501,7 @@ async def get_ui():
                 html += '</tr></thead><tbody>';
                 
                 data.forEach((player, index) => {
-                    const isDrafted = player.Draft_Status !== 'Undrafted';
+                    const isDrafted = player.Draft_Status === 'Drafted';
                     const rowClass = isDrafted ? 'drafted-player' : '';
                     
                     html += `<tr class="${rowClass}">`;
@@ -339,8 +517,9 @@ async def get_ui():
                             html += `<td><span class="position ${value}">${value}</span></td>`;
                         } else if (header === 'Draft_Status') {
                             const statusClass = value === 'Drafted' ? 'status-drafted' : 'status-undrafted';
+                            const statusText = value === 'Drafted' ? 'DRAFTED' : 'AVAILABLE';
                             html += `<td class="draft-status-cell">
-                                <span class="draft-status ${statusClass}">${value}</span>
+                                <span class="draft-status ${statusClass}">${statusText}</span>
                             </td>`;
                         } else {
                             html += `<td>${value}</td>`;
@@ -370,7 +549,14 @@ async def get_ui():
                     createTable(result.data, tableId, dataType);
                     
                     const lastUpdated = new Date(result.last_updated * 1000).toLocaleString();
-                    document.getElementById(statusId).textContent = `Last updated: ${lastUpdated} | ${result.count} players`;
+                    let statusText = `ADP updated: ${lastUpdated} | ${result.count} players`;
+                    
+                    if (result.yahoo_sync_time) {
+                        const yahooSync = new Date(result.yahoo_sync_time * 1000).toLocaleString();
+                        statusText += ` | Yahoo sync: ${yahooSync}`;
+                    }
+                    
+                    document.getElementById(statusId).textContent = statusText;
                     
                 } catch (error) {
                     console.error('Error loading data:', error);
@@ -384,7 +570,7 @@ async def get_ui():
                 const statusId = `${dataType}-status`;
                 
                 try {
-                    document.getElementById(statusId).textContent = 'Refreshing...';
+                    document.getElementById(statusId).textContent = 'Refreshing ADP data...';
                     document.getElementById(statusId).className = 'status';
                     
                     const response = await fetch('/api/refresh', { method: 'POST' });
@@ -402,18 +588,40 @@ async def get_ui():
                 }
             }
             
+            async function syncYahooData(dataType) {
+                const statusId = `${dataType}-status`;
+                
+                try {
+                    document.getElementById(statusId).textContent = 'Syncing Yahoo draft data...';
+                    document.getElementById(statusId).className = 'status';
+                    
+                    const response = await fetch('/api/yahoo/sync', { method: 'POST' });
+                    if (!response.ok) {
+                        throw new Error(`HTTP error! status: ${response.status}`);
+                    }
+                    
+                    // Update Yahoo status and reload data
+                    await updateYahooStatus();
+                    await loadData(dataType);
+                    
+                } catch (error) {
+                    console.error('Error syncing Yahoo data:', error);
+                    document.getElementById(statusId).textContent = `Yahoo sync failed: ${error.message}`;
+                    document.getElementById(statusId).className = 'status error';
+                }
+            }
+            
             // Load initial data
             document.addEventListener('DOMContentLoaded', function() {
+                updateYahooStatus();
                 loadData('hybrid');
                 loadData('halfppr');
                 loadData('fphalfppr');
                 
-                // Auto-refresh every 5 minutes
+                // Auto-refresh Yahoo status every 30 seconds
                 setInterval(() => {
-                    loadData('hybrid');
-                    loadData('halfppr');
-                    loadData('fphalfppr');
-                }, 5 * 60 * 1000);
+                    updateYahooStatus();
+                }, 30 * 1000);
             });
         </script>
     </body>
@@ -423,9 +631,14 @@ async def get_ui():
 
 @app.get("/api/data/{data_type}")
 async def get_data(data_type: str):
-    """Get ADP data for specified type (hybrid, halfppr, or fphalfppr)"""
+    """Get ADP data for specified type with auto Yahoo sync"""
     if data_type not in ["hybrid", "halfppr", "fphalfppr"]:
         raise HTTPException(status_code=400, detail="Invalid data type. Use 'hybrid', 'halfppr', or 'fphalfppr'")
+    
+    # Auto-sync Yahoo data on every GET request
+    yahoo_synced = False
+    if await ensure_yahoo_authenticated():
+        yahoo_synced = await sync_yahoo_data()
     
     # Map data type to data key
     data_key_mapping = {
@@ -445,11 +658,19 @@ async def get_data(data_type: str):
     for i, player in enumerate(ordered_list):
         player["Absolute_Rank"] = i + 1
     
-    return {
+    response_data = {
         "data": ordered_list,
         "count": len(ordered_list),
-        "last_updated": app_data["last_updated"]
+        "last_updated": app_data["last_updated"],
+        "yahoo_authenticated": app_data["yahoo_authenticated"],
+        "yahoo_synced": yahoo_synced
     }
+    
+    # Add Yahoo sync time if available
+    if app_data["yahoo_last_sync"]:
+        response_data["yahoo_sync_time"] = app_data["yahoo_last_sync"]
+    
+    return response_data
 
 @app.post("/api/draft/{data_type}/{player_name}")
 async def update_draft_status(data_type: str, player_name: str, status: str = "Drafted"):
@@ -483,16 +704,63 @@ async def update_draft_status(data_type: str, player_name: str, status: str = "D
 
 @app.post("/api/refresh")
 async def refresh_data_endpoint():
-    """Manually refresh ADP data"""
+    """Manually refresh ADP data (does not sync Yahoo)"""
     try:
         await refresh_data()
         return {
             "status": "success",
-            "message": "Data refreshed successfully",
+            "message": "ADP data refreshed successfully",
             "last_updated": app_data["last_updated"]
         }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to refresh data: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to refresh ADP data: {str(e)}")
+
+@app.get("/api/yahoo/status")
+async def get_yahoo_status():
+    """Get Yahoo Fantasy integration status"""
+    return {
+        "authenticated": app_data["yahoo_authenticated"],
+        "drafted_count": len(app_data["yahoo_drafted_players"]),
+        "last_sync": app_data["yahoo_last_sync"],
+        "error": app_data["yahoo_auth_error"],
+        "config": app_data["yahoo_config"]
+    }
+
+@app.post("/api/yahoo/sync")
+async def sync_yahoo_endpoint():
+    """Manually trigger Yahoo draft data sync"""
+    if not await ensure_yahoo_authenticated():
+        raise HTTPException(
+            status_code=503, 
+            detail=f"Yahoo authentication failed: {app_data['yahoo_auth_error']}"
+        )
+    
+    if await sync_yahoo_data():
+        return {
+            "status": "success",
+            "message": "Yahoo data synced successfully",
+            "drafted_count": len(app_data["yahoo_drafted_players"]),
+            "last_sync": app_data["yahoo_last_sync"]
+        }
+    else:
+        raise HTTPException(status_code=500, detail="Failed to sync Yahoo data")
+
+@app.post("/api/yahoo/authenticate")
+async def authenticate_yahoo():
+    """Force Yahoo re-authentication"""
+    success = await initialize_yahoo_tracker()
+    
+    if success:
+        return {
+            "status": "success",
+            "message": "Yahoo authentication successful",
+            "authenticated": app_data["yahoo_authenticated"]
+        }
+    else:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Yahoo authentication failed: {app_data['yahoo_auth_error']}"
+        )
 
 @app.get("/api/status")
 async def get_status():
@@ -501,7 +769,11 @@ async def get_status():
         "status": "running",
         "hybrid_count": len(app_data["hybrid_data"]) if app_data["hybrid_data"] else 0,
         "half_ppr_count": len(app_data["half_ppr_data"]) if app_data["half_ppr_data"] else 0,
-        "last_updated": app_data["last_updated"]
+        "fp_half_ppr_count": len(app_data["fp_half_ppr_data"]) if app_data["fp_half_ppr_data"] else 0,
+        "last_updated": app_data["last_updated"],
+        "yahoo_authenticated": app_data["yahoo_authenticated"],
+        "yahoo_drafted_count": len(app_data["yahoo_drafted_players"]),
+        "yahoo_last_sync": app_data["yahoo_last_sync"]
     }
 
 if __name__ == "__main__":

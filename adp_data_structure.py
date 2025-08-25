@@ -1,6 +1,7 @@
 """
 Optimal data structure for ADP data with fast lookup and order preservation
 """
+from typing import List, Dict, Any
 
 class OrderedPlayerData:
     """
@@ -9,7 +10,7 @@ class OrderedPlayerData:
     
     def __init__(self, player_list=None):
         self.data = {}  # player_name -> player_data
-        self.order = []  # maintains original order by player names
+        self.order = [] # maintains original order by player names
         
         if player_list:
             for player in player_list:
@@ -100,6 +101,16 @@ class OrderedPlayerData:
         
         return dropped_players
     
+    def sync_drafted_players(self, player_names: list):
+        """Sync drafted players by updating their draft status to 'Drafted'"""
+        if not player_names:
+            return False
+        
+        for player_name in player_names:
+            self.update_draft_status(player_name, 'Drafted')
+        
+        return True
+
     def add_draft_status_to_all(self):
         """Add Draft_Status field to all players if not present (defaults to 'Undrafted')"""
         for name in self.order:
@@ -112,16 +123,6 @@ class OrderedPlayerData:
             self.data[player_name]['Draft_Status'] = status
             return True
         return False
-    
-    def get_drafted_players(self):
-        """Get all players that have been drafted"""
-        return [self.data[name] for name in self.order 
-                if self.data[name].get('Draft_Status', 'Undrafted') == 'Drafted']
-    
-    def get_undrafted_players(self):
-        """Get all players that are still undrafted"""
-        return [self.data[name] for name in self.order 
-                if self.data[name].get('Draft_Status', 'Undrafted') == 'Undrafted']
     
     def get_ordered_list(self):
         """Return players in original table order"""
