@@ -387,6 +387,49 @@ async def get_ui():
             .drafted-player:hover {
                 background-color: #e9ecef;
             }
+            .global-controls {
+                margin-top: 15px;
+                text-align: center;
+            }
+            .toggle-container {
+                display: inline-flex;
+                align-items: center;
+                gap: 10px;
+                cursor: pointer;
+                font-size: 16px;
+                font-weight: 500;
+            }
+            .toggle-slider {
+                position: relative;
+                width: 50px;
+                height: 24px;
+                background-color: #ccc;
+                border-radius: 24px;
+                transition: background-color 0.3s;
+            }
+            .toggle-slider:before {
+                content: "";
+                position: absolute;
+                width: 20px;
+                height: 20px;
+                border-radius: 50%;
+                background-color: white;
+                top: 2px;
+                left: 2px;
+                transition: transform 0.3s;
+            }
+            #hide-drafted-toggle:checked + .toggle-slider {
+                background-color: #007bff;
+            }
+            #hide-drafted-toggle:checked + .toggle-slider:before {
+                transform: translateX(26px);
+            }
+            #hide-drafted-toggle {
+                display: none;
+            }
+            .hide-drafted .drafted-player {
+                display: none !important;
+            }
         </style>
     </head>
     <body>
@@ -395,6 +438,13 @@ async def get_ui():
                 <h1>Fantasy Football ADP Tracker</h1>
                 <p>Live ADP data with Yahoo Fantasy integration</p>
                 <div id="yahoo-status" class="yahoo-status">Checking Yahoo connection...</div>
+                <div class="global-controls">
+                    <label class="toggle-container">
+                        <input type="checkbox" id="hide-drafted-toggle" onchange="toggleDraftedPlayers()">
+                        <span class="toggle-slider"></span>
+                        <span class="toggle-label">Hide Drafted Players</span>
+                    </label>
+                </div>
             </div>
             
             <div class="tabs">
@@ -608,6 +658,17 @@ async def get_ui():
                     console.error('Error syncing Yahoo data:', error);
                     document.getElementById(statusId).textContent = `Yahoo sync failed: ${error.message}`;
                     document.getElementById(statusId).className = 'status error';
+                }
+            }
+            
+            function toggleDraftedPlayers() {
+                const toggle = document.getElementById('hide-drafted-toggle');
+                const container = document.querySelector('.container');
+                
+                if (toggle.checked) {
+                    container.classList.add('hide-drafted');
+                } else {
+                    container.classList.remove('hide-drafted');
                 }
             }
             
