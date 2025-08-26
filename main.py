@@ -40,7 +40,7 @@ app_data = {
     "yahoo_auth_error": None,
     "yahoo_config": {
         "sport": "nfl",
-        "league_id": "461.l.1333609", 
+        "league_id": "", 
         "year": 2025
     }
 }
@@ -92,7 +92,7 @@ async def sync_yahoo_data():
         
         # Get drafted players from Yahoo
         drafted_players = app_data["yahoo_tracker"].get_drafted_player_names()
-        
+
         app_data["yahoo_drafted_players"] = drafted_players
         app_data["yahoo_last_sync"] = time.time()
         
