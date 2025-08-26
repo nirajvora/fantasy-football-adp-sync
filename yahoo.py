@@ -120,11 +120,13 @@ class YahooFantasyDraftTracker:
         Returns:
             List of dictionaries containing basic player information
         """
-        if not self.league:
+        if not self.game:
             raise RuntimeError("Must authenticate first. Call authenticate() method.")
         
         try:
             print("Using League.taken_players() method...")
+            # Recreate league object to bypass caching
+            self.league = self.game.to_league(self.league_id)
             taken_players = self.league.taken_players()
             
             drafted_players = []
