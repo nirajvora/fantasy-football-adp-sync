@@ -2,6 +2,7 @@
 Optimal data structure for ADP data with fast lookup and order preservation
 """
 from typing import List, Dict, Any
+import difflib
 
 class OrderedPlayerData:
     """
@@ -119,9 +120,26 @@ class OrderedPlayerData:
     
     def update_draft_status(self, player_name, status):
         """Update draft status for a specific player"""
+        # First try exact match (preserves existing functionality)
         if player_name in self.data:
             self.data[player_name]['Draft_Status'] = status
             return True
+        
+        # If exact match fails, try fuzzy matching
+        if self.data:  # Only if we have players to match against
+            # Get all player names for fuzzy matching
+            all_names = list(self.data.keys())
+            
+            # Find the best match using difflib
+            # cutoff=0.8 means we need at least 80% similarity
+            matches = difflib.get_close_matches(player_name, all_names, n=1, cutoff=0.8)
+            
+            if matches:
+                # Use the best fuzzy match
+                matched_name = matches[0]
+                self.data[matched_name]['Draft_Status'] = status
+                return True
+        
         return False
     
     def get_ordered_list(self):
