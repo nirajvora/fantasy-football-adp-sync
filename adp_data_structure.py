@@ -146,6 +146,10 @@ class OrderedPlayerData:
         """Return players in original table order"""
         return [self.data[name] for name in self.order]
     
+    def get_name_position_list(self):
+        """Return ordered list of tuples containing (name, position)"""
+        return [(name, self.data[name].get('Pos', '')) for name in self.order]
+    
     def __len__(self):
         return len(self.order)
     

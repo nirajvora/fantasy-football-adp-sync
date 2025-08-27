@@ -270,9 +270,14 @@ def main():
     fp_half_ppr_data = create_ordered_data_from_scraped(fp_data)
     hybrid_data = create_hybrid_data(qb2_scraped, half_ppr_scraped)
     
-    print(f"Successfully processed {len(half_ppr_data)} Half-PPR players")
-    print(f"Successfully processed {len(fp_half_ppr_data)} FP Half-PPR players")
-    print(f"Successfully created hybrid list with {len(hybrid_data)} players")
+    # Print hybrid data with formatted output
+    print("\nHybrid Data Rankings:")
+    for i, (name, position) in enumerate(hybrid_data.get_name_position_list(), 1):
+        print(f"{i}. {name}, {position}")
+    
+    print("\nFantasyPros Half-PPR Data Rankings:")
+    for i, (name, position) in enumerate(fp_half_ppr_data.get_name_position_list(), 1):
+        print(f"{i}. {name}, {position}")
     
     return hybrid_data, half_ppr_data, fp_half_ppr_data
 
