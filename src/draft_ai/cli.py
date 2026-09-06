@@ -357,8 +357,9 @@ def web(
     league: str | None = typer.Option(None, "--league", help="league_key override."),
     log_file: str = typer.Option("data/draft_log.jsonl", "--log"),
     no_browser: bool = typer.Option(False, "--no-browser"),
+    sleepers_file: str = typer.Option("sleepers.txt", "--sleepers", help="Text file of sleeper names (re-read on every refresh)."),
 ) -> None:
-    """Clean web view: remaining players ranked by FFC 2-QB ADP, with top-12-left counters."""
+    """Clean web view: remaining players ranked by FFC 2-QB ADP, with top-12-left counters and sleeper markers."""
     from draft_ai.board import DraftBoard
     from draft_ai.web import RemainingView, serve
     from draft_ai.yahoo.client import YahooClient
@@ -368,7 +369,27 @@ def web(
     if league:
         board.rules.league_key = league
     client = None if simulate else YahooClient(settings)
-    serve(RemainingView(board, client, poll_seconds=poll, log_path=Path(log_file), simulate=simulate), port, open_browser=not no_browser)
+    sleepers_path = Path(sleepers_file) if Path(sleepers_file).is_absolute() else settings.home / sleepers_file
+    serve(RemainingView(board, client, poll_seconds=poll, log_path=Path(log_file), simulate=simulate, sleepers_path=sleepers_path), port, open_browser=not no_browser)
+
+
+@app.command()
+def sleepers(sleepers_file: str = typer.Option("sleepers.txt", "--file")) -> None:
+    """Show how each line of the sleepers file resolved to a Yahoo player (fix unmatched spellings)."""
+    from draft_ai.board import DraftBoard
+    from draft_ai.sleepers import load_sleepers
+
+    settings = load_settings()
+    path = Path(sleepers_file) if Path(sleepers_file).is_absolute() else settings.home / sleepers_file
+    sl = load_sleepers(path, DraftBoard.load(settings))
+    table = Table(title=f"{path.name}: {len(sl.entries)} unique entries")
+    for col in ("line", "resolved to", "how"):
+        table.add_column(col)
+    for e in sl.entries:
+        table.add_row(e.raw, e.resolved_name or "[red]UNMATCHED[/]", f"{e.method} {e.score:.0f}" if e.yahoo_id else "")
+    console.print(table)
+    if sl.unresolved:
+        console.print(f"[yellow]{len(sl.unresolved)} unmatched — fix the spelling or add the position (e.g. 'Name WR').[/]")
 
 
 @app.command()

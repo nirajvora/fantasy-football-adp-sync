@@ -1,0 +1,35 @@
+# Sleepers: one player per line. Numbers, blank lines and dividers are ignored.
+# Optional position after the name helps disambiguate (e.g. "Michael Carter RB").
+# Duplicates are removed automatically. Spelling is matched fuzzily; run
+#   uv run draft-ai sleepers
+# to see how each line resolved and fix anything unmatched.
+
+Jalen Nailor WR
+Braelon Allen RB
+Rashid Shaheed WR
+Chig Okonkwo TE
+Malik Willis QB
+Jordan Mason RB
+Jalen Coker WR
+Matthew Golden WR
+Isaiah Likely TE
+Kyler Murray QB
+
+Jonathon Brooks
+Quentin Johnston
+Jalen McMillan
+Jadarian Price
+Wan'Dale Robinson
+Parker Washington
+Michael Wilson
+
+Jakobi Lane
+De'Zhaun Stribling
+Isaiah Likely
+Wan'Dale Robinson
+Caleb Douglas
+KC Concepcion
+Blake Corum
+Kenneth Gainwell
+Tyler Allgeier
+Jordan Addison
