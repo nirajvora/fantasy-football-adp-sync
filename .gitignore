@@ -1,3 +1,11 @@
 .env*
+!.env.example
 __pycache__/
+*.pyc
+.venv/
+.secrets/
+data/
 *.json
+!tests/fixtures/*.json
+.pytest_cache/
+.ruff_cache/
