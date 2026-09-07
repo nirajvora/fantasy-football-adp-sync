@@ -1,0 +1,10 @@
+# Players to avoid: one per line. Same format as sleepers.txt (numbers, dividers and
+# comments ignored, duplicates removed, fuzzy spelling). Check with: uv run draft-ai avoid
+
+Jonathan Taylor
+Jeremiyah Love
+Breece Hall
+David Montgomery
+Quinshon Judkins
+Jaylen Warren
+Tony Pollard

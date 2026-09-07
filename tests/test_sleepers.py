@@ -10,3 +10,8 @@ def test_parse_sleepers_ignores_numbers_dividers_and_reads_pos():
     assert rows[3][:2] == ("Tyler algeir", None)
     assert rows[4][:2] == ("Kyler Murray", "QB")
     assert len(rows) == 5
+
+
+def test_parse_strips_trailing_rank_numbers():
+    rows = parse_sleepers_file("Jonathan Taylor 1\nGreece hall 3\nDavid Montgomery, 5\n")
+    assert [r[0] for r in rows] == ["Jonathan Taylor", "Greece hall", "David Montgomery"]

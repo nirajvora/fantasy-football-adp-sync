@@ -11,6 +11,7 @@ uv run draft-ai values --refresh       # fresh Yahoo/FantasyPros projections -> 
 uv run draft-ai adp --refresh          # fresh Yahoo/FFC ADP -> data/adp.csv
 uv run draft-ai strategy               # regenerates DRAFT_STRATEGY.md for slot 5
 uv run draft-ai sleepers               # every line of sleepers.txt should show a match
+uv run draft-ai avoid                  # same for avoid.txt
 ```
 
 If `session check` reports a login redirect or a non-JSON body, the Yahoo cookies expired:
@@ -33,7 +34,9 @@ every 7 seconds; the page refreshes every 4).
 
 - **Filter buttons** under the title: All / QB / RB / WR / TE / K / DEF / 💤 (sleepers only). The
   choice is remembered between refreshes.
-- **💤 next to a name** = the player is on your sleepers list.
+- **💤 next to a name** = on your sleepers list; **🚫 + greyed/struck** = on your avoid list.
+- **Orange badge** (IR-R, PUP-R, Q…) = Yahoo injury status; hover for the note. Players out for
+  the season are removed from the board entirely and listed in the "Removed" sidebar card.
 - **Sidebar → Top 12 left**: how many of the top 12 QB / RB / WR / TE by that ADP are still on the
   board.
 - **Sidebar → Next pick**: your next overall pick and how many picks away.
@@ -63,9 +66,14 @@ Both views log every pick to `data/draft_log.jsonl`.
    Top-12 counters can be tracked by eye.
 4. `--simulate` is a safe dry run at any time: `uv run draft-ai web --simulate` fakes picks by ADP.
 
-## 3. Maintaining the sleepers list
+## 3. Maintaining the sleepers and avoid lists
 
-`sleepers.txt` in the repo root, one player per line. Rules:
+Two independent files in the repo root, one player per line:
+
+- `sleepers.txt` → 💤 next to the name, name tinted blue, 💤 filter button, "Sleepers" sidebar card.
+- `avoid.txt` → 🚫 next to the name, row greyed and struck through, 🚫 filter button, "Avoid" sidebar card.
+
+Rules for both:
 
 - Numbers, blank lines, `____` dividers and `# comments` are ignored.
 - Add the position after the name when helpful: `Michael Carter RB`.
@@ -74,8 +82,9 @@ Both views log every pick to `data/draft_log.jsonl`.
 - Spelling is matched fuzzily against Yahoo's player list, so "Braylon allen" → Braelon Allen and
   "Tyler algeir" → Tyler Allgeier. Very mangled names may not match.
 - The file is re-read on every page refresh: edit, save, reload the browser tab.
-- To see exactly how each line resolved: `uv run draft-ai sleepers`. Fix anything shown as
-  UNMATCHED (the web sidebar lists these too).
+- Trailing rank numbers are ignored too (`Jonathan Taylor 1`).
+- To see exactly how each line resolved: `uv run draft-ai sleepers` / `uv run draft-ai avoid`.
+  Fix anything shown as UNMATCHED (the web sidebar lists these too).
 
 ## 4. After the draft
 

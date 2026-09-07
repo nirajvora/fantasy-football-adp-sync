@@ -361,6 +361,7 @@ def web(
     log_file: str = typer.Option("data/draft_log.jsonl", "--log"),
     no_browser: bool = typer.Option(False, "--no-browser"),
     sleepers_file: str = typer.Option("sleepers.txt", "--sleepers", help="Text file of sleeper names (re-read on every refresh)."),
+    avoid_file: str = typer.Option("avoid.txt", "--avoid", help="Text file of players to avoid (re-read on every refresh)."),
 ) -> None:
     """Clean web view: remaining players ranked by FFC 2-QB ADP, with top-12-left counters and sleeper markers."""
     from draft_ai.board import DraftBoard
@@ -373,12 +374,11 @@ def web(
         board.rules.league_key = league
     client = None if simulate else YahooClient(settings)
     sleepers_path = Path(sleepers_file) if Path(sleepers_file).is_absolute() else settings.home / sleepers_file
-    serve(RemainingView(board, client, poll_seconds=poll, log_path=Path(log_file), simulate=simulate, sleepers_path=sleepers_path), port, open_browser=not no_browser)
+    avoid_path = Path(avoid_file) if Path(avoid_file).is_absolute() else settings.home / avoid_file
+    serve(RemainingView(board, client, poll_seconds=poll, log_path=Path(log_file), simulate=simulate, sleepers_path=sleepers_path, avoid_path=avoid_path), port, open_browser=not no_browser)
 
 
-@app.command()
-def sleepers(sleepers_file: str = typer.Option("sleepers.txt", "--file")) -> None:
-    """Show how each line of the sleepers file resolved to a Yahoo player (fix unmatched spellings)."""
+def _show_list(sleepers_file: str) -> None:
     from draft_ai.board import DraftBoard
     from draft_ai.sleepers import load_sleepers
 
@@ -393,6 +393,18 @@ def sleepers(sleepers_file: str = typer.Option("sleepers.txt", "--file")) -> Non
     console.print(table)
     if sl.unresolved:
         console.print(f"[yellow]{len(sl.unresolved)} unmatched — fix the spelling or add the position (e.g. 'Name WR').[/]")
+
+
+@app.command()
+def sleepers(sleepers_file: str = typer.Option("sleepers.txt", "--file")) -> None:
+    """Show how each line of sleepers.txt resolved to a Yahoo player (fix unmatched spellings)."""
+    _show_list(sleepers_file)
+
+
+@app.command()
+def avoid(avoid_file: str = typer.Option("avoid.txt", "--file")) -> None:
+    """Show how each line of avoid.txt resolved to a Yahoo player."""
+    _show_list(avoid_file)
 
 
 @app.command()

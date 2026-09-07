@@ -48,7 +48,7 @@ def parse_sleepers_file(text: str) -> list[tuple[str, str | None, str]]:
         m = _LINE_RX.match(line)
         if not m:
             continue
-        name = m.group("name").strip()
+        name = re.sub(r"[\s,-]*\d+\s*$", "", m.group("name")).strip()  # trailing rank numbers
         pos = m.group("pos_paren")
         parts = name.split()
         if not pos and len(parts) > 1 and parts[-1].upper() in POSITIONS + ("DST", "D/ST"):

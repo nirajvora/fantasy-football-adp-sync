@@ -28,10 +28,11 @@ POSITIONS = ("QB", "RB", "WR", "TE", "K", "DEF")
 
 
 class RemainingView:
-    def __init__(self, board: DraftBoard, client: YahooClient | None, *, poll_seconds: float, log_path: Path, simulate: bool = False, sleepers_path: Path | None = None) -> None:
+    def __init__(self, board: DraftBoard, client: YahooClient | None, *, poll_seconds: float, log_path: Path, simulate: bool = False, sleepers_path: Path | None = None, avoid_path: Path | None = None) -> None:
         self.board, self.client, self.poll = board, client, max(5.0, poll_seconds)
-        self.sleepers_path = sleepers_path
+        self.sleepers_path, self.avoid_path = sleepers_path, avoid_path
         self.sleepers: Sleepers | None = None
+        self.avoid: Sleepers | None = None
         self.state = DraftState(board.rules)
         self.logger = DraftLogger(log_path)
         self.simulate = simulate
@@ -96,16 +97,20 @@ class RemainingView:
         if self.sleepers_path is not None:
             self.sleepers = load_sleepers(self.sleepers_path, self.board, self.sleepers)
         sleeper_ids = self.sleepers.ids if self.sleepers else set()
+        if self.avoid_path is not None:
+            self.avoid = load_sleepers(self.avoid_path, self.board, self.avoid)
+        avoid_ids = self.avoid.ids if self.avoid else set()
         players = []
         for p in self.order:
             if p.yahoo_id in taken:
                 continue
             adp = self.rank_adp[p.yahoo_id]
-            players.append({"id": p.yahoo_id, "name": p.v.name, "pos": p.v.pos, "team": p.v.team, "bye": p.v.bye, "adp": adp, "adp_blend": round(p.adp_value, 1) if p.has_adp else None, "pts": round(p.v.proj_pts), "vorp": round(p.v.vorp), "tier": p.v.tier, "sleeper": p.yahoo_id in sleeper_ids, "status": p.v.status or "", "note": p.v.injury_note or ""})
+            players.append({"id": p.yahoo_id, "name": p.v.name, "pos": p.v.pos, "team": p.v.team, "bye": p.v.bye, "adp": adp, "adp_blend": round(p.adp_value, 1) if p.has_adp else None, "pts": round(p.v.proj_pts), "vorp": round(p.v.vorp), "tier": p.v.tier, "sleeper": p.yahoo_id in sleeper_ids, "avoid": p.yahoo_id in avoid_ids, "status": p.v.status or "", "note": p.v.injury_note or ""})
         top = {pos: {"left": sum(1 for yid in ids if yid not in taken), "total": len(ids), "names": [self.board.players[yid].v.name for yid in ids if yid not in taken]} for pos, ids in self.top_sets.items()}
         sleepers = {"total": len(sleeper_ids), "left": sum(1 for yid in sleeper_ids if yid not in taken), "unmatched": [e.raw for e in (self.sleepers.unresolved if self.sleepers else [])], "file": str(self.sleepers_path) if self.sleepers_path else None}
+        avoid = {"total": len(avoid_ids), "left": sum(1 for yid in avoid_ids if yid not in taken), "unmatched": [e.raw for e in (self.avoid.unresolved if self.avoid else [])], "file": str(self.avoid_path) if self.avoid_path else None}
         removed = sorted(({"name": p.v.name, "pos": p.v.pos, "status": p.v.status or "", "note": p.v.injury_note or ""} for p in self.board.out_players if p.has_adp), key=lambda r: r["name"])
-        return {"status": self.status, "updated_at": self.updated_at, "error": self.error, "pick_now": pick_now, "my_next_pick": my_next, "picks_made": len(taken), "rank_source": "FantasyFootballCalculator 2-QB, 10-team", "players": players, "top": top, "sleepers": sleepers, "removed": removed}
+        return {"status": self.status, "updated_at": self.updated_at, "error": self.error, "pick_now": pick_now, "my_next_pick": my_next, "picks_made": len(taken), "rank_source": "FantasyFootballCalculator 2-QB, 10-team", "players": players, "top": top, "sleepers": sleepers, "avoid": avoid, "removed": removed}
 
 
 PAGE = """<!doctype html>
@@ -128,7 +133,7 @@ td.name{font-weight:500}td.meta,span.meta{color:var(--muted);font-size:13px}
 .bar{height:4px;background:var(--line);border-radius:2px;margin:2px 0 6px}.bar i{display:block;height:100%;border-radius:2px;background:var(--acc)}
 .filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}.filters button{border:1px solid var(--line);background:transparent;color:var(--fg);border-radius:6px;padding:4px 10px;cursor:pointer;font-size:13px}
 .filters button.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
-.err{color:#b91c1c;font-size:13px}.dim{opacity:.55}.zz{margin-left:6px;font-size:13px}tr.sl td.name{color:var(--acc)}.small{font-size:12px;color:var(--muted)}.st{margin-left:6px;font-size:11px;font-weight:600;color:#b45309;border:1px solid #b45309;border-radius:3px;padding:0 4px;vertical-align:middle}
+.err{color:#b91c1c;font-size:13px}.dim{opacity:.55}.zz{margin-left:6px;font-size:13px}tr.sl td.name{color:var(--acc)}tr.av td{opacity:.45}tr.av td.name{text-decoration:line-through}.small{font-size:12px;color:var(--muted)}.st{margin-left:6px;font-size:11px;font-weight:600;color:#b45309;border:1px solid #b45309;border-radius:3px;padding:0 4px;vertical-align:middle}
 </style></head><body><div class="wrap">
 <main>
 <h1>Remaining players</h1>
@@ -139,20 +144,23 @@ td.name{font-weight:500}td.meta,span.meta{color:var(--muted);font-size:13px}
 <aside class="side"><div class="card"><h2>Top 12 left</h2><div id="top"></div></div>
 <div class="card"><h2>Next pick</h2><div id="next" class="big">–</div><div class="meta" id="nextmeta"></div></div>
 <div class="card"><h2>Sleepers 💤</h2><div id="sleepers"></div></div>
+<div class="card"><h2>Avoid 🚫</h2><div id="avoid"></div></div>
 <div class="card"><h2>Removed (out for season)</h2><div id="removed" class="small"></div></div></aside>
 </div>
 <script>
-const POS=["ALL","QB","RB","WR","TE","K","DEF","💤"];let filter=localStorage.getItem("posFilter")||"ALL";let data=null;
+const POS=["ALL","QB","RB","WR","TE","K","DEF","💤","🚫"];let filter=localStorage.getItem("posFilter")||"ALL";let data=null;
 function fmt(x){return x==null?"":x}
 function render(){if(!data)return;
  const s=data;const ago=s.updated_at?Math.max(0,Math.round(Date.now()/1000-s.updated_at)):null;
  document.getElementById("sub").innerHTML=`Ranked by ${s.rank_source} · ${s.picks_made} drafted · pick ${s.pick_now} on the clock · ${s.status}`+(ago!=null?` · updated ${ago}s ago`:"")+(s.error?` <span class="err">${s.error}</span>`:"");
  document.getElementById("filters").innerHTML=POS.map(p=>`<button class="${p===filter?'on':''}" onclick="setF('${p}')">${p}</button>`).join("");
- const rows=s.players.filter(p=>filter==="ALL"||(filter==="💤"?p.sleeper:p.pos===filter)).map(p=>`<tr class="${p.adp==null?'dim':''} ${p.sleeper?'sl':''}"><td class="n">${p.adp==null?(p.adp_blend==null?'':'~'+p.adp_blend):p.adp.toFixed(1)}</td><td class="name">${p.name}${p.sleeper?'<span class="zz" title="on your sleepers list">💤</span>':''}${p.status&&p.status!=='NA'?`<span class="st" title="${p.note}">${p.status}</span>`:''}</td><td><span class="pos ${p.pos}">${p.pos}</span></td><td class="meta">${p.team}</td><td class="n meta">${fmt(p.bye)}</td><td class="n meta">${p.pts}</td><td class="n meta">${p.vorp}</td></tr>`);
+ const rows=s.players.filter(p=>filter==="ALL"||(filter==="💤"?p.sleeper:filter==="🚫"?p.avoid:p.pos===filter)).map(p=>`<tr class="${p.adp==null?'dim':''} ${p.sleeper?'sl':''} ${p.avoid?'av':''}"><td class="n">${p.adp==null?(p.adp_blend==null?'':'~'+p.adp_blend):p.adp.toFixed(1)}</td><td class="name">${p.name}${p.sleeper?'<span class="zz" title="on your sleepers list">💤</span>':''}${p.avoid?'<span class="zz" title="on your avoid list">🚫</span>':''}${p.status&&p.status!=='NA'?`<span class="st" title="${p.note}">${p.status}</span>`:''}</td><td><span class="pos ${p.pos}">${p.pos}</span></td><td class="meta">${p.team}</td><td class="n meta">${fmt(p.bye)}</td><td class="n meta">${p.pts}</td><td class="n meta">${p.vorp}</td></tr>`);
  document.getElementById("rows").innerHTML=rows.join("");
  document.getElementById("top").innerHTML=["QB","RB","WR","TE"].map(pos=>{const t=s.top[pos];return `<div class="row"><span><span class="pos ${pos}">${pos}</span></span><span class="big">${t.left}<span class="meta"> / ${t.total}</span></span></div><div class="bar"><i style="width:${100*t.left/t.total}%"></i></div>`}).join("");
  const sl=s.sleepers||{total:0,left:0,unmatched:[]};
  document.getElementById("sleepers").innerHTML=`<div class="row"><span class="meta">still available</span><span class="big">${sl.left}<span class="meta"> / ${sl.total}</span></span></div>`+(sl.unmatched.length?`<div class="small">Unmatched in ${sl.file||'sleepers.txt'}: ${sl.unmatched.join(", ")}</div>`:`<div class="small">edit ${sl.file||'sleepers.txt'} and refresh</div>`);
+ const av=s.avoid||{total:0,left:0,unmatched:[]};
+ document.getElementById("avoid").innerHTML=`<div class="row"><span class="meta">still on board</span><span class="big">${av.left}<span class="meta"> / ${av.total}</span></span></div>`+(av.unmatched.length?`<div class="small">Unmatched in ${av.file||'avoid.txt'}: ${av.unmatched.join(", ")}</div>`:`<div class="small">edit ${av.file||'avoid.txt'} and refresh</div>`);
  document.getElementById("removed").innerHTML=(s.removed||[]).map(r=>`${r.name} <span class="meta">${r.pos} · ${r.status}${r.note?' · '+r.note:''}</span>`).join("<br>")||"none";
  document.getElementById("next").textContent=s.my_next_pick?("#"+s.my_next_pick):"done";
  document.getElementById("nextmeta").textContent=s.my_next_pick?`${s.my_next_pick-s.pick_now} picks away`:"";
