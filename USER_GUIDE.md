@@ -34,7 +34,7 @@ every 7 seconds; the page refreshes every 4).
 
 - **Filter buttons** under the title: All / QB / RB / WR / TE / K / DEF / 💤 (sleepers only). The
   choice is remembered between refreshes.
-- **💤 next to a name** = on your sleepers list; **🚫 + greyed/struck** = on your avoid list.
+- **💤 next to a name** = on your sleepers list; **🚫** = on your avoid list.
 - **Orange badge** (IR-R, PUP-R, Q…) = Yahoo injury status; hover for the note. Players out for
   the season are removed from the board entirely and listed in the "Removed" sidebar card.
 - **Sidebar → Top 12 left**: how many of the top 12 QB / RB / WR / TE by that ADP are still on the
@@ -71,7 +71,7 @@ Both views log every pick to `data/draft_log.jsonl`.
 Two independent files in the repo root, one player per line:
 
 - `sleepers.txt` → 💤 next to the name, name tinted blue, 💤 filter button, "Sleepers" sidebar card.
-- `avoid.txt` → 🚫 next to the name, row greyed and struck through, 🚫 filter button, "Avoid" sidebar card.
+- `avoid.txt` → 🚫 next to the name, 🚫 filter button, "Avoid" sidebar card.
 
 Rules for both:
 

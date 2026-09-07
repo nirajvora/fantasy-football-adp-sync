@@ -133,7 +133,7 @@ td.name{font-weight:500}td.meta,span.meta{color:var(--muted);font-size:13px}
 .bar{height:4px;background:var(--line);border-radius:2px;margin:2px 0 6px}.bar i{display:block;height:100%;border-radius:2px;background:var(--acc)}
 .filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}.filters button{border:1px solid var(--line);background:transparent;color:var(--fg);border-radius:6px;padding:4px 10px;cursor:pointer;font-size:13px}
 .filters button.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
-.err{color:#b91c1c;font-size:13px}.dim{opacity:.55}.zz{margin-left:6px;font-size:13px}tr.sl td.name{color:var(--acc)}tr.av td{opacity:.45}tr.av td.name{text-decoration:line-through}.small{font-size:12px;color:var(--muted)}.st{margin-left:6px;font-size:11px;font-weight:600;color:#b45309;border:1px solid #b45309;border-radius:3px;padding:0 4px;vertical-align:middle}
+.err{color:#b91c1c;font-size:13px}.dim{opacity:.55}.zz{margin-left:6px;font-size:13px}tr.sl td.name{color:var(--acc)}.small{font-size:12px;color:var(--muted)}.st{margin-left:6px;font-size:11px;font-weight:600;color:#b45309;border:1px solid #b45309;border-radius:3px;padding:0 4px;vertical-align:middle}
 </style></head><body><div class="wrap">
 <main>
 <h1>Remaining players</h1>
