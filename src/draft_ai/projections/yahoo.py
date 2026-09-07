@@ -85,6 +85,8 @@ class YahooProjections(ProjectionSource):
                     bye=r["bye"],
                     source_points=r["proj_points"],
                     eligible=r.get("eligible") or [],
+                    status=r.get("status"),
+                    injury_note=r.get("injury_note"),
                 )
             )
         return out

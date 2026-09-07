@@ -15,7 +15,7 @@ from draft_ai.adp.ffc import FFCADP, ffc_formats_for
 from draft_ai.adp.yahoo import YahooADP
 from draft_ai.config import Settings
 from draft_ai.models import LeagueRules
-from draft_ai.players import POSITIONS, Player, PlayerIndex
+from draft_ai.players import POSITIONS, Player, PlayerIndex, is_out_for_season
 from draft_ai.projections.base import PlayerProjection, ProjectionSource
 from draft_ai.projections.fantasypros import FantasyProsProjections
 from draft_ai.projections.yahoo import YahooProjections
@@ -28,6 +28,7 @@ log = logging.getLogger(__name__)
 VALUES_COLUMNS = [
     "name", "team", "pos", "yahoo_player_id", "proj_pts_league", "vorp", "tier",
     "pos_rank", "overall_rank", "bye", "base_pts", "bonus_pts", "replacement_pts", "yahoo_proj_pts", "sources", "eligible",
+    "status", "injury_note", "out",
 ]
 PROJECTION_WEIGHTS = {"yahoo": 0.5, "fantasypros": 0.5, "fantasypros_csv": 0.5}
 
@@ -107,9 +108,19 @@ def build_values(settings: Settings, rules: LeagueRules, *, client: YahooClient 
             yahoo_id=yid, name=base_p.name, team=base_p.team, pos=base_p.pos, bye=base_p.bye,
             proj_pts=round((base_sum + bonus_sum) / wsum, 2), base_pts=round(base_sum / wsum, 2), bonus_pts=round(bonus_sum / wsum, 2),
             sources=sorted(by_src), yahoo_pts=(by_src["yahoo"].source_points if "yahoo" in by_src else None), stats=dict(base_p.stats),
+            status=base_p.status, injury_note=base_p.injury_note,
         )
+        v.out = is_out_for_season(v.status, v.yahoo_pts if v.yahoo_pts is not None else v.proj_pts)
         valued.append(v)
-    levels = value_players(valued, rules, bench_share=bench_share)
+    # Players out for the season are valued but excluded from replacement-level math and rankings.
+    active = [v for v in valued if not v.out]
+    levels = value_players(active, rules, bench_share=bench_share)
+    for v in valued:
+        if v.out:
+            v.replacement_pts = levels.by_pos.get(v.pos, 0.0)
+            v.vorp = v.proj_pts - v.replacement_pts
+            v.tier, v.pos_rank, v.overall_rank = 99, 999, 999
+    valued.sort(key=lambda x: (x.out, -x.vorp))
     n = index.write_unresolved(settings.data_dir / "unresolved_matches.tsv")
     if n:
         log.warning("%d unresolved cross-source player matches logged to data/unresolved_matches.tsv", n)
@@ -128,6 +139,7 @@ def write_values_csv(path: Path, players: list[ValuedPlayer]) -> None:
                     "vorp": f"{p.vorp:.2f}", "tier": p.tier, "pos_rank": p.pos_rank, "overall_rank": p.overall_rank, "bye": p.bye or "",
                     "base_pts": f"{p.base_pts:.2f}", "bonus_pts": f"{p.bonus_pts:.2f}", "replacement_pts": f"{p.replacement_pts:.2f}",
                     "yahoo_proj_pts": f"{p.yahoo_pts:.2f}" if p.yahoo_pts is not None else "", "sources": "|".join(p.sources), "eligible": "",
+                    "status": p.status or "", "injury_note": p.injury_note or "", "out": "1" if p.out else "",
                 }
             )
 
@@ -143,6 +155,7 @@ def read_values_csv(path: Path) -> list[ValuedPlayer]:
                     vorp=float(r["vorp"]), tier=int(r["tier"]), pos_rank=int(r["pos_rank"]), overall_rank=int(r["overall_rank"]),
                     replacement_pts=float(r["replacement_pts"] or 0), sources=r["sources"].split("|") if r["sources"] else [],
                     yahoo_pts=float(r["yahoo_proj_pts"]) if r["yahoo_proj_pts"] else None,
+                    status=r.get("status") or None, injury_note=r.get("injury_note") or None, out=r.get("out") == "1",
                 )
             )
     return out

@@ -238,6 +238,9 @@ def values(
     for wmsg in res.warnings:
         console.print(f"[yellow]warning:[/] {wmsg}")
     console.print(f"[green]Wrote {out}[/] ({len(res.players)} players; sources: {res.source_counts})")
+    outs = [p for p in res.players if p.out]
+    if outs:
+        console.print(f"[yellow]Excluded as out for the season ({len(outs)}):[/] " + ", ".join(f"{p.name} ({p.pos}, {p.status})" for p in outs))
     console.print("Replacement level (pts): " + ", ".join(f"{k} {v:.1f}" for k, v in sorted(res.levels.by_pos.items())))
     console.print("League starters by position after flex fill: " + ", ".join(f"{k} {v}" for k, v in sorted(res.levels.starters_by_pos.items())))
     console.print("Flex allocation: " + "; ".join(f"{slot}: {alloc}" for slot, alloc in res.levels.flex_allocation.items()))
@@ -245,7 +248,7 @@ def values(
         table = Table(title=f"Top {top} {pos}")
         for col in ("rk", "name", "team", "bye", "pts", "base", "bonus", "vorp", "tier", "yahoo_pts", "src"):
             table.add_column(col)
-        for p in [x for x in res.players if x.pos == pos][:top]:
+        for p in [x for x in res.players if x.pos == pos and not x.out][:top]:
             table.add_row(str(p.pos_rank), p.name, p.team, str(p.bye or ""), f"{p.proj_pts:.1f}", f"{p.base_pts:.1f}", f"{p.bonus_pts:.1f}", f"{p.vorp:.1f}", str(p.tier), f"{p.yahoo_pts:.1f}" if p.yahoo_pts else "", ",".join(s[:2] for s in p.sources))
         console.print(table)
 

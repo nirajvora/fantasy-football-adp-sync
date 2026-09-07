@@ -17,6 +17,8 @@ class PlayerProjection:
     source_points: float | None = None  # the source's own pre-scored total, for sanity checks only
     external_ids: dict[str, str] = field(default_factory=dict)
     eligible: list[str] = field(default_factory=list)
+    status: str | None = None
+    injury_note: str | None = None
 
 
 class ProjectionSource(ABC):

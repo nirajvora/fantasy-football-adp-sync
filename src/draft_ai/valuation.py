@@ -28,6 +28,9 @@ class ValuedPlayer:
     sources: list[str] = field(default_factory=list)
     yahoo_pts: float | None = None
     stats: dict[int, float] = field(default_factory=dict)
+    status: str | None = None
+    injury_note: str | None = None
+    out: bool = False
 
 
 @dataclass

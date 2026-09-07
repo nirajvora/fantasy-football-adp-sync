@@ -176,3 +176,20 @@ class PlayerIndex:
         lines = [f"{u['source']}\t{u['name']}\t{u['pos']}\t{u['team']}\t{u['why']}" for u in self.unresolved]
         path.write_text("source\tname\tpos\tteam\twhy\n" + "\n".join(lines) + ("\n" if lines else ""))
         return len(lines)
+
+
+SEASON_OUT_STATUSES = {"IR", "NFI-R", "NFI", "DNR", "SUSP-S"}
+LONG_TERM_STATUSES = {"IR-R", "PUP-R", "PUP", "CEL", "SUSP", "NA"}
+OUT_POINTS_THRESHOLD = 60.0
+
+
+def is_out_for_season(status: str | None, proj_points: float | None) -> bool:
+    """True when the player should be dropped from the draft board: a season-length designation,
+    or a long-term / not-active designation with a projection so low that Yahoo expects them to
+    miss most of the year."""
+    st = (status or "").upper()
+    if st in SEASON_OUT_STATUSES:
+        return True
+    if st in LONG_TERM_STATUSES:
+        return (proj_points or 0.0) < OUT_POINTS_THRESHOLD
+    return False

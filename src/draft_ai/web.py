@@ -42,6 +42,8 @@ class RemainingView:
         # Ranking: FFC 2QB ADP first, then everyone else by blended ADP, then unranked by VORP.
         ranked = []
         for p in board.players.values():
+            if p.v.out:
+                continue
             src = p.adp.per_source.get(RANK_SOURCE) if p.adp else None
             ranked.append((0 if src is not None else 1, src if src is not None else p.adp_value, -p.v.vorp, p))
         ranked.sort(key=lambda t: t[:3])
@@ -99,10 +101,11 @@ class RemainingView:
             if p.yahoo_id in taken:
                 continue
             adp = self.rank_adp[p.yahoo_id]
-            players.append({"id": p.yahoo_id, "name": p.v.name, "pos": p.v.pos, "team": p.v.team, "bye": p.v.bye, "adp": adp, "adp_blend": round(p.adp_value, 1) if p.has_adp else None, "pts": round(p.v.proj_pts), "vorp": round(p.v.vorp), "tier": p.v.tier, "sleeper": p.yahoo_id in sleeper_ids})
+            players.append({"id": p.yahoo_id, "name": p.v.name, "pos": p.v.pos, "team": p.v.team, "bye": p.v.bye, "adp": adp, "adp_blend": round(p.adp_value, 1) if p.has_adp else None, "pts": round(p.v.proj_pts), "vorp": round(p.v.vorp), "tier": p.v.tier, "sleeper": p.yahoo_id in sleeper_ids, "status": p.v.status or "", "note": p.v.injury_note or ""})
         top = {pos: {"left": sum(1 for yid in ids if yid not in taken), "total": len(ids), "names": [self.board.players[yid].v.name for yid in ids if yid not in taken]} for pos, ids in self.top_sets.items()}
         sleepers = {"total": len(sleeper_ids), "left": sum(1 for yid in sleeper_ids if yid not in taken), "unmatched": [e.raw for e in (self.sleepers.unresolved if self.sleepers else [])], "file": str(self.sleepers_path) if self.sleepers_path else None}
-        return {"status": self.status, "updated_at": self.updated_at, "error": self.error, "pick_now": pick_now, "my_next_pick": my_next, "picks_made": len(taken), "rank_source": "FantasyFootballCalculator 2-QB, 10-team", "players": players, "top": top, "sleepers": sleepers}
+        removed = sorted(({"name": p.v.name, "pos": p.v.pos, "status": p.v.status or "", "note": p.v.injury_note or ""} for p in self.board.out_players if p.has_adp), key=lambda r: r["name"])
+        return {"status": self.status, "updated_at": self.updated_at, "error": self.error, "pick_now": pick_now, "my_next_pick": my_next, "picks_made": len(taken), "rank_source": "FantasyFootballCalculator 2-QB, 10-team", "players": players, "top": top, "sleepers": sleepers, "removed": removed}
 
 
 PAGE = """<!doctype html>
@@ -125,7 +128,7 @@ td.name{font-weight:500}td.meta,span.meta{color:var(--muted);font-size:13px}
 .bar{height:4px;background:var(--line);border-radius:2px;margin:2px 0 6px}.bar i{display:block;height:100%;border-radius:2px;background:var(--acc)}
 .filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}.filters button{border:1px solid var(--line);background:transparent;color:var(--fg);border-radius:6px;padding:4px 10px;cursor:pointer;font-size:13px}
 .filters button.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
-.err{color:#b91c1c;font-size:13px}.dim{opacity:.55}.zz{margin-left:6px;font-size:13px}tr.sl td.name{color:var(--acc)}.small{font-size:12px;color:var(--muted)}
+.err{color:#b91c1c;font-size:13px}.dim{opacity:.55}.zz{margin-left:6px;font-size:13px}tr.sl td.name{color:var(--acc)}.small{font-size:12px;color:var(--muted)}.st{margin-left:6px;font-size:11px;font-weight:600;color:#b45309;border:1px solid #b45309;border-radius:3px;padding:0 4px;vertical-align:middle}
 </style></head><body><div class="wrap">
 <main>
 <h1>Remaining players</h1>
@@ -135,7 +138,8 @@ td.name{font-weight:500}td.meta,span.meta{color:var(--muted);font-size:13px}
 </main>
 <aside class="side"><div class="card"><h2>Top 12 left</h2><div id="top"></div></div>
 <div class="card"><h2>Next pick</h2><div id="next" class="big">–</div><div class="meta" id="nextmeta"></div></div>
-<div class="card"><h2>Sleepers 💤</h2><div id="sleepers"></div></div></aside>
+<div class="card"><h2>Sleepers 💤</h2><div id="sleepers"></div></div>
+<div class="card"><h2>Removed (out for season)</h2><div id="removed" class="small"></div></div></aside>
 </div>
 <script>
 const POS=["ALL","QB","RB","WR","TE","K","DEF","💤"];let filter=localStorage.getItem("posFilter")||"ALL";let data=null;
@@ -144,11 +148,12 @@ function render(){if(!data)return;
  const s=data;const ago=s.updated_at?Math.max(0,Math.round(Date.now()/1000-s.updated_at)):null;
  document.getElementById("sub").innerHTML=`Ranked by ${s.rank_source} · ${s.picks_made} drafted · pick ${s.pick_now} on the clock · ${s.status}`+(ago!=null?` · updated ${ago}s ago`:"")+(s.error?` <span class="err">${s.error}</span>`:"");
  document.getElementById("filters").innerHTML=POS.map(p=>`<button class="${p===filter?'on':''}" onclick="setF('${p}')">${p}</button>`).join("");
- const rows=s.players.filter(p=>filter==="ALL"||(filter==="💤"?p.sleeper:p.pos===filter)).map(p=>`<tr class="${p.adp==null?'dim':''} ${p.sleeper?'sl':''}"><td class="n">${p.adp==null?(p.adp_blend==null?'':'~'+p.adp_blend):p.adp.toFixed(1)}</td><td class="name">${p.name}${p.sleeper?'<span class="zz" title="on your sleepers list">💤</span>':''}</td><td><span class="pos ${p.pos}">${p.pos}</span></td><td class="meta">${p.team}</td><td class="n meta">${fmt(p.bye)}</td><td class="n meta">${p.pts}</td><td class="n meta">${p.vorp}</td></tr>`);
+ const rows=s.players.filter(p=>filter==="ALL"||(filter==="💤"?p.sleeper:p.pos===filter)).map(p=>`<tr class="${p.adp==null?'dim':''} ${p.sleeper?'sl':''}"><td class="n">${p.adp==null?(p.adp_blend==null?'':'~'+p.adp_blend):p.adp.toFixed(1)}</td><td class="name">${p.name}${p.sleeper?'<span class="zz" title="on your sleepers list">💤</span>':''}${p.status&&p.status!=='NA'?`<span class="st" title="${p.note}">${p.status}</span>`:''}</td><td><span class="pos ${p.pos}">${p.pos}</span></td><td class="meta">${p.team}</td><td class="n meta">${fmt(p.bye)}</td><td class="n meta">${p.pts}</td><td class="n meta">${p.vorp}</td></tr>`);
  document.getElementById("rows").innerHTML=rows.join("");
  document.getElementById("top").innerHTML=["QB","RB","WR","TE"].map(pos=>{const t=s.top[pos];return `<div class="row"><span><span class="pos ${pos}">${pos}</span></span><span class="big">${t.left}<span class="meta"> / ${t.total}</span></span></div><div class="bar"><i style="width:${100*t.left/t.total}%"></i></div>`}).join("");
  const sl=s.sleepers||{total:0,left:0,unmatched:[]};
  document.getElementById("sleepers").innerHTML=`<div class="row"><span class="meta">still available</span><span class="big">${sl.left}<span class="meta"> / ${sl.total}</span></span></div>`+(sl.unmatched.length?`<div class="small">Unmatched in ${sl.file||'sleepers.txt'}: ${sl.unmatched.join(", ")}</div>`:`<div class="small">edit ${sl.file||'sleepers.txt'} and refresh</div>`);
+ document.getElementById("removed").innerHTML=(s.removed||[]).map(r=>`${r.name} <span class="meta">${r.pos} · ${r.status}${r.note?' · '+r.note:''}</span>`).join("<br>")||"none";
  document.getElementById("next").textContent=s.my_next_pick?("#"+s.my_next_pick):"done";
  document.getElementById("nextmeta").textContent=s.my_next_pick?`${s.my_next_pick-s.pick_now} picks away`:"";
 }

@@ -78,13 +78,18 @@ class DraftBoard:
         picks = my_pick_numbers(slot, rules.num_teams, rules.roster_summary.draft_rounds)
         return cls(rules=rules, players=players, my_picks=picks)
 
+    @property
+    def out_players(self) -> list[BoardPlayer]:
+        """Players excluded from the board (out for the season)."""
+        return [p for p in self.players.values() if p.v.out]
+
     def ranked_by_vorp(self, exclude: set[str] | None = None) -> list[BoardPlayer]:
         ex = exclude or set()
-        return sorted((p for p in self.players.values() if p.yahoo_id not in ex), key=lambda p: p.v.vorp, reverse=True)
+        return sorted((p for p in self.players.values() if p.yahoo_id not in ex and not p.v.out), key=lambda p: p.v.vorp, reverse=True)
 
     def ranked_by_adp(self, exclude: set[str] | None = None) -> list[BoardPlayer]:
         ex = exclude or set()
-        return sorted((p for p in self.players.values() if p.yahoo_id not in ex and p.has_adp), key=lambda p: p.adp_value)
+        return sorted((p for p in self.players.values() if p.yahoo_id not in ex and not p.v.out and p.has_adp), key=lambda p: p.adp_value)
 
     def market_rank(self) -> dict[str, int]:
         return {p.yahoo_id: i for i, p in enumerate(self.ranked_by_adp(), 1)}
