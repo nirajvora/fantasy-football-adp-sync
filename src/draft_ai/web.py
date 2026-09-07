@@ -88,6 +88,19 @@ class RemainingView:
                 log.warning(self.error)
             time.sleep(1.0 if self.simulate else self.poll)
 
+    def refresh_now(self) -> None:
+        """Manual refresh from the page: poll Yahoo immediately (at most once per 2s)."""
+        if time.time() - self.updated_at < 2.0:
+            return
+        try:
+            with self.lock:
+                self._poll_once()
+            self.error = None
+            self.updated_at = time.time()
+        except (YahooApiError, ValueError, KeyError, OSError) as exc:
+            self.error = f"poll failed: {str(exc)[:160]}"
+            log.warning(self.error)
+
     # ----- state for the page ----------------------------------------------------------
     def snapshot(self) -> dict[str, Any]:
         with self.lock:
@@ -133,6 +146,7 @@ td.name{font-weight:500}td.meta,span.meta{color:var(--muted);font-size:13px}
 .bar{height:4px;background:var(--line);border-radius:2px;margin:2px 0 6px}.bar i{display:block;height:100%;border-radius:2px;background:var(--acc)}
 .filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}.filters button{border:1px solid var(--line);background:transparent;color:var(--fg);border-radius:6px;padding:4px 10px;cursor:pointer;font-size:13px}
 .filters button.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+#refresh{margin-left:auto;background:var(--acc);color:#fff;border-color:var(--acc);font-weight:600;padding:6px 14px}#refresh:active{opacity:.7}#refresh.busy{opacity:.5}
 .err{color:#b91c1c;font-size:13px}.dim{opacity:.55}.zz{margin-left:6px;font-size:13px}tr.sl td.name{color:var(--acc)}.small{font-size:12px;color:var(--muted)}.st{margin-left:6px;font-size:11px;font-weight:600;color:#b45309;border:1px solid #b45309;border-radius:3px;padding:0 4px;vertical-align:middle}
 </style></head><body><div class="wrap">
 <main>
@@ -153,7 +167,7 @@ function fmt(x){return x==null?"":x}
 function render(){if(!data)return;
  const s=data;const ago=s.updated_at?Math.max(0,Math.round(Date.now()/1000-s.updated_at)):null;
  document.getElementById("sub").innerHTML=`Ranked by ${s.rank_source} · ${s.picks_made} drafted · pick ${s.pick_now} on the clock · ${s.status}`+(ago!=null?` · updated ${ago}s ago`:"")+(s.error?` <span class="err">${s.error}</span>`:"");
- document.getElementById("filters").innerHTML=POS.map(p=>`<button class="${p===filter?'on':''}" onclick="setF('${p}')">${p}</button>`).join("");
+ document.getElementById("filters").innerHTML=POS.map(p=>`<button class="${p===filter?'on':''}" onclick="setF('${p}')">${p}</button>`).join("")+`<button id="refresh" onclick="refreshNow()" title="Poll Yahoo now (R)">⟳ Refresh now</button>`;
  const rows=s.players.filter(p=>filter==="ALL"||(filter==="💤"?p.sleeper:filter==="🚫"?p.avoid:p.pos===filter)).map(p=>`<tr class="${p.adp==null?'dim':''} ${p.sleeper?'sl':''} ${p.avoid?'av':''}"><td class="n">${p.adp==null?(p.adp_blend==null?'':'~'+p.adp_blend):p.adp.toFixed(1)}</td><td class="name">${p.name}${p.sleeper?'<span class="zz" title="on your sleepers list">💤</span>':''}${p.avoid?'<span class="zz" title="on your avoid list">🚫</span>':''}${p.status&&p.status!=='NA'?`<span class="st" title="${p.note}">${p.status}</span>`:''}</td><td><span class="pos ${p.pos}">${p.pos}</span></td><td class="meta">${p.team}</td><td class="n meta">${fmt(p.bye)}</td><td class="n meta">${p.pts}</td><td class="n meta">${p.vorp}</td></tr>`);
  document.getElementById("rows").innerHTML=rows.join("");
  document.getElementById("top").innerHTML=["QB","RB","WR","TE"].map(pos=>{const t=s.top[pos];return `<div class="row"><span><span class="pos ${pos}">${pos}</span></span><span class="big">${t.left}<span class="meta"> / ${t.total}</span></span></div><div class="bar"><i style="width:${100*t.left/t.total}%"></i></div>`}).join("");
@@ -166,7 +180,9 @@ function render(){if(!data)return;
  document.getElementById("nextmeta").textContent=s.my_next_pick?`${s.my_next_pick-s.pick_now} picks away`:"";
 }
 function setF(p){filter=p;localStorage.setItem("posFilter",p);render()}
-async function tick(){try{const r=await fetch("/api/state",{cache:"no-store"});data=await r.json();render()}catch(e){console.log(e)}}
+async function tick(url){try{const r=await fetch(url||"/api/state",{cache:"no-store"});data=await r.json();render()}catch(e){console.log(e)}}
+let busy=false;async function refreshNow(){if(busy)return;busy=true;const b=document.getElementById("refresh");if(b)b.classList.add("busy");await tick("/api/refresh");busy=false}
+document.addEventListener("keydown",e=>{if(e.key==="r"||e.key==="R")refreshNow()});
 tick();setInterval(tick,4000);setInterval(render,1000);
 </script></body></html>"""
 
@@ -177,7 +193,9 @@ def serve(view: RemainingView, port: int, open_browser: bool = True) -> None:
             pass
 
         def do_GET(self) -> None:
-            if self.path.startswith("/api/state"):
+            if self.path.startswith("/api/refresh"):
+                view.refresh_now()
+            if self.path.startswith("/api/"):
                 body = json.dumps(view.snapshot()).encode()
                 ctype = "application/json"
             else:
